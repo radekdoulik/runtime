@@ -9,6 +9,7 @@ namespace System.IO.Compression
     public sealed partial class BrotliCompressionOptions
     {
         public BrotliCompressionOptions() { }
+        public int MaxDegreeOfParallelism { get { throw null; } set { } }
         public int Quality { get { throw null; } set { } }
         public int WindowLog2 { get { throw null; } set { } }
     }

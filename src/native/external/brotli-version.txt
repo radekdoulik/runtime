@@ -3,3 +3,4 @@ https://github.com/google/brotli/releases/tag/v1.1.1
 
 Deleted tests, python, docs folders
 Apply https://github.com/google/brotli/commit/85d88cbfc2b742e0742286ec277b73bdbf7be433.patch
+Add bounded quality-11 parallel streaming compression via BROTLI_PARAM_MAX_PARALLELISM and stream history priming.

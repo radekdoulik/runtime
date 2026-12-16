@@ -3,6 +3,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -99,6 +100,25 @@ namespace System.IO.Compression
             if (Interop.Brotli.BrotliEncoderSetParameter(_state, BrotliEncoderParameter.LGWin, (uint)window) == Interop.BOOL.FALSE)
             {
                 throw new InvalidOperationException(SR.Format(SR.BrotliEncoder_InvalidSetParameter, "Window"));
+            }
+        }
+
+        internal void SetMaxDegreeOfParallelism(int maxDegreeOfParallelism)
+        {
+            EnsureNotDisposed();
+            if (_state is null || _state.IsInvalid || _state.IsClosed)
+            {
+                InitializeEncoder();
+                Debug.Assert(_state is not null && !_state.IsInvalid && !_state.IsClosed);
+            }
+            if (maxDegreeOfParallelism > 1 && Environment.Is64BitProcess && RuntimeFeature.IsMultithreadingSupported)
+            {
+                int effective = Math.Min(maxDegreeOfParallelism, Environment.ProcessorCount);
+                if (effective > 1)
+                {
+                    // Best-effort: system Brotli libraries and unsupported targets return FALSE and run serially.
+                    _ = Interop.Brotli.BrotliEncoderSetParameter(_state, BrotliEncoderParameter.MaxParallelism, (uint)effective);
+                }
             }
         }
 

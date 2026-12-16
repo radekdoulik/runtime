@@ -34,6 +34,7 @@ typedef struct BrotliEncoderParams {
   int quality;
   int lgwin;
   int lgblock;
+  uint32_t max_parallelism;
   size_t stream_offset;
   size_t size_hint;
   BROTLI_BOOL disable_literal_context_modeling;

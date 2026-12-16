@@ -16,6 +16,7 @@
 #include "compress_fragment_two_pass.h"
 #include "hash.h"
 #include "memory.h"
+#include "parallel.h"
 #include "params.h"
 #include "ringbuffer.h"
 
@@ -93,6 +94,8 @@ typedef struct BrotliEncoderStateStruct {
   } tiny_buf_;
   uint32_t remaining_metadata_bytes_;
   BrotliEncoderStreamState stream_state_;
+
+  BrotliParallelState parallel_;
 
   BROTLI_BOOL is_last_block_emitted_;
   BROTLI_BOOL is_initialized_;

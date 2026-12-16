@@ -27,6 +27,14 @@ target_compile_definitions(brotlienc PRIVATE BROTLI_SHARED_COMPILATION BROTLIENC
 target_compile_definitions(brotlidec PRIVATE BROTLI_SHARED_COMPILATION BROTLIDEC_SHARED_COMPILATION BROTLICOMMON_SHARED_COMPILATION)
 target_compile_definitions(brotlicommon PRIVATE BROTLI_SHARED_COMPILATION BROTLICOMMON_SHARED_COMPILATION)
 
+if (NOT CLR_CMAKE_TARGET_ARCH_WASMARCH AND NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI)
+    target_compile_definitions(brotlienc PRIVATE BROTLI_ENABLE_PARALLEL=1)
+    if (CLR_CMAKE_TARGET_UNIX)
+        find_package(Threads REQUIRED)
+        target_link_libraries(brotlienc Threads::Threads)
+    endif()
+endif()
+
 # Don't build the brotli command line tool unless explicitly requested
 # (which we never do)
 set_target_properties(brotli PROPERTIES EXCLUDE_FROM_ALL ON)

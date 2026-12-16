@@ -10,6 +10,7 @@ namespace System.IO.Compression
     {
         private int _quality = BrotliUtils.Quality_Default;
         private int _windowLog2 = BrotliUtils.WindowBits_Default;
+        private int _maxDegreeOfParallelism = 1;
 
         /// <summary>
         /// Gets or sets the compression quality for a Brotli compression stream.
@@ -46,6 +47,27 @@ namespace System.IO.Compression
                 ArgumentOutOfRangeException.ThrowIfGreaterThan(value, BrotliUtils.WindowBits_Max, nameof(value));
 
                 _windowLog2 = value;
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the maximum degree of parallelism for a Brotli compression stream.
+        /// </summary>
+        /// <value>The maximum number of threads used for compression, including the calling thread. The default is 1.</value>
+        /// <exception cref="ArgumentOutOfRangeException" accessor="set">The value is less than 1.</exception>
+        /// <remarks>
+        /// A value of 1 disables parallel compression. The stream may use fewer threads than requested,
+        /// depending on the compression settings, the input, and available resources.
+        /// Changes to this property do not affect streams that have already been created.
+        /// </remarks>
+        public int MaxDegreeOfParallelism
+        {
+            get => _maxDegreeOfParallelism;
+            set
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThan(value, 1, nameof(value));
+
+                _maxDegreeOfParallelism = value;
             }
         }
     }

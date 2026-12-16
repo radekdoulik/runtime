@@ -62,7 +62,10 @@ static size_t RemainingInputBlockSize(BrotliEncoderState* s) {
 BROTLI_BOOL BrotliEncoderSetParameter(
     BrotliEncoderState* state, BrotliEncoderParameter p, uint32_t value) {
   /* Changing parameters on the fly is not implemented yet. */
-  if (state->is_initialized_) return BROTLI_FALSE;
+  if (state->is_initialized_ ||
+      state->parallel_.mode == BROTLI_PARALLEL_CONTINUATION) {
+    return BROTLI_FALSE;
+  }
   /* TODO(eustas): Validate/clamp parameters here. */
   switch (p) {
     case BROTLI_PARAM_MODE:
@@ -106,6 +109,13 @@ BROTLI_BOOL BrotliEncoderSetParameter(
       if (value > (1u << 30)) return BROTLI_FALSE;
       state->params.stream_offset = value;
       return BROTLI_TRUE;
+
+    case BROTLI_PARAM_MAX_PARALLELISM:
+#if defined(BROTLI_ENABLE_PARALLEL)
+      return BrotliParallelSetMaxParallelism(state, value);
+#else
+      return BROTLI_FALSE;
+#endif
 
     default: return BROTLI_FALSE;
   }
@@ -669,6 +679,7 @@ static void BrotliEncoderInitParams(BrotliEncoderParams* params) {
   params->quality = BROTLI_DEFAULT_QUALITY;
   params->lgwin = BROTLI_DEFAULT_WINDOW;
   params->lgblock = 0;
+  params->max_parallelism = 1;
   params->stream_offset = 0;
   params->size_hint = 0;
   params->disable_literal_context_modeling = BROTLI_FALSE;
@@ -710,6 +721,7 @@ static void BrotliEncoderInitState(BrotliEncoderState* s) {
   s->available_out_ = 0;
   s->total_out_ = 0;
   s->stream_state_ = BROTLI_STREAM_PROCESSING;
+  BrotliParallelInit(&s->parallel_);
   s->is_last_block_emitted_ = BROTLI_FALSE;
   s->is_initialized_ = BROTLI_FALSE;
 
@@ -756,6 +768,7 @@ static void BrotliEncoderCleanupState(BrotliEncoderState* s) {
   MemoryManager* m = &s->memory_manager_;
 
   BROTLI_ENCODER_ON_FINISH(s);
+  BrotliParallelCleanup(&s->parallel_);
 
   if (BROTLI_IS_OOM(m)) {
     BrotliWipeOutMemoryManager(m);
@@ -845,6 +858,42 @@ static void CopyInputToRingBuffer(BrotliEncoderState* s,
     memset(ringbuffer_->buffer_ + ringbuffer_->pos_, 0, 7);
   }
 }
+
+#if defined(BROTLI_ENABLE_PARALLEL)
+BROTLI_BOOL BrotliEncoderPrimeStreamHistory(
+    BrotliEncoderState* s, const uint8_t* history, size_t history_size) {
+  MemoryManager* m = &s->memory_manager_;
+  RingBuffer* ringbuffer = &s->ringbuffer_;
+  const size_t lookahead = StoreLookaheadH10();
+  if (s->is_initialized_ || s->params.quality != BROTLI_MAX_QUALITY ||
+      s->params.stream_offset == 0 || !history || history_size < 2 ||
+      !EnsureInitialized(s) || history_size > s->params.stream_offset) {
+    return BROTLI_FALSE;
+  }
+
+  CopyInputToRingBuffer(s, history_size, history);
+  if (BROTLI_IS_OOM(m)) return BROTLI_FALSE;
+
+  /* The offset counts history not in the ring. Leave the distance cache
+     poisoned: the previous worker's cached distances aren't known here. */
+  s->params.stream_offset -= history_size;
+  s->last_flush_pos_ = s->last_processed_pos_ = s->input_pos_;
+  s->prev_byte_ = history[history_size - 1];
+  s->prev_byte2_ = history[history_size - 2];
+  s->flint_ = BROTLI_FLINT_DONE;
+
+  if (history_size >= lookahead) {
+    HasherSetup(m, &s->hasher_, &s->params, ringbuffer->buffer_,
+        0, history_size, BROTLI_FALSE);
+    if (BROTLI_IS_OOM(m)) return BROTLI_FALSE;
+    /* StitchToPreviousBlockH10 adds the remaining positions once the first
+       block provides enough lookahead. */
+    StoreRangeH10(&s->hasher_.privat._H10, ringbuffer->buffer_,
+        ringbuffer->mask_, 0, history_size - lookahead + 1);
+  }
+  return BROTLI_TRUE;
+}
+#endif  /* BROTLI_ENABLE_PARALLEL */
 
 /* Marks all input as processed.
    Returns true if position wrapping occurs. */
@@ -1586,6 +1635,15 @@ BROTLI_BOOL BrotliEncoderCompressStream(
     BrotliEncoderState* s, BrotliEncoderOperation op, size_t* available_in,
     const uint8_t** next_in, size_t* available_out, uint8_t** next_out,
     size_t* total_out) {
+#if defined(BROTLI_ENABLE_PARALLEL)
+  {
+    int parallel_status = BrotliParallelCompressStream(
+        s, op, available_in, next_in, available_out, next_out, total_out);
+    if (parallel_status != 0) {
+      return TO_BROTLI_BOOL(parallel_status > 0);
+    }
+  }
+#endif
   if (!EnsureInitialized(s)) return BROTLI_FALSE;
 
   /* Unfinished metadata block; check requirements. */
@@ -1678,12 +1736,23 @@ BROTLI_BOOL BrotliEncoderIsFinished(BrotliEncoderState* s) {
 }
 
 BROTLI_BOOL BrotliEncoderHasMoreOutput(BrotliEncoderState* s) {
-  return TO_BROTLI_BOOL(s->available_out_ != 0);
+  return TO_BROTLI_BOOL(s->available_out_ != 0 ||
+      BrotliParallelHasMoreOutput(&s->parallel_));
 }
 
 const uint8_t* BrotliEncoderTakeOutput(BrotliEncoderState* s, size_t* size) {
   size_t consumed_size = s->available_out_;
   uint8_t* result = s->next_out_;
+#if defined(BROTLI_ENABLE_PARALLEL)
+  if (s->parallel_.output != NULL) {
+    const uint8_t* parallel_result = BrotliParallelTakeOutput(s, size);
+    if (parallel_result != NULL) {
+      return parallel_result;
+    }
+    consumed_size = s->available_out_;
+    result = s->next_out_;
+  }
+#endif
   if (*size) {
     consumed_size = BROTLI_MIN(size_t, *size, s->available_out_);
   }
@@ -1780,8 +1849,12 @@ BROTLI_BOOL BrotliEncoderAttachPreparedDictionary(BrotliEncoderState* state,
     const BrotliEncoderPreparedDictionary* dictionary) {
   /* First field of dictionary structs */
   const BrotliEncoderPreparedDictionary* dict = dictionary;
-  uint32_t magic = *((const uint32_t*)dict);
+  uint32_t magic;
   SharedEncoderDictionary* current = NULL;
+  if (state->parallel_.mode == BROTLI_PARALLEL_CONTINUATION) {
+    return BROTLI_FALSE;
+  }
+  magic = *((const uint32_t*)dict);
   if (magic == kManagedDictionaryMagic) {
     /* Unwrap managed dictionary. */
     ManagedDictionary* managed_dictionary = (ManagedDictionary*)dict;

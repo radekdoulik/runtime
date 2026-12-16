@@ -18,6 +18,7 @@ namespace System.IO.Compression
         LGWin,
         LGBlock,
         LCModeling,
-        SizeHint
+        SizeHint,
+        MaxParallelism = 0x444E
     }
 }

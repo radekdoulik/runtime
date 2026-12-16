@@ -218,7 +218,18 @@ typedef enum BrotliEncoderParameter {
    * maximal window size have the same effect. Values greater than 2**30 are not
    * allowed.
    */
-  BROTLI_PARAM_STREAM_OFFSET = 9
+  BROTLI_PARAM_STREAM_OFFSET = 9,
+  /**
+   * Maximum degree of parallelism for streaming compression, including the
+   * calling thread.
+   *
+   * Default is 1 (serial). Values greater than 1 enable bounded parallel
+   * batching on supported 64-bit platforms when quality is 11, window is 22,
+   * and input spans of at least 8 MiB are supplied.
+   *
+   * Uses a private range to avoid colliding with future upstream parameters.
+   */
+  BROTLI_PARAM_MAX_PARALLELISM = 0x444E
 } BrotliEncoderParameter;
 
 /**

@@ -42,6 +42,7 @@ namespace System.IO.Compression
 
             _encoder.SetQuality(compressionOptions.Quality);
             _encoder.SetWindow(compressionOptions.WindowLog2);
+            _encoder.SetMaxDegreeOfParallelism(compressionOptions.MaxDegreeOfParallelism);
         }
 
         /// <summary>Writes compressed bytes to the underlying stream from the specified byte array.</summary>
