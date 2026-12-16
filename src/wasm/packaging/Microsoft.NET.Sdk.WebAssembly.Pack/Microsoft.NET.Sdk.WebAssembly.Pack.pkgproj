@@ -9,10 +9,17 @@
     <ProjectReference Include="$(RepoTasksDir)Microsoft.NET.Sdk.WebAssembly.Pack.Tasks\Microsoft.NET.Sdk.WebAssembly.Pack.Tasks.csproj" />
     <ProjectReference Include="$(WasmProjectRoot)host\WasmAppHost.csproj" />
     <PackageFile Include="build\*.props;build\*.targets;build\*.web.config;build\*.json" TargetPath="build" />
+    <PackageFile Include="$(RepoTasksDir)Crossgen2Tasks\Microsoft.NET.CrossGen.targets" TargetPath="tools\net" />
+    <PackageFile Include="$(RepoTasksDir)Crossgen2Tasks\ShimFilesSimulatingLogicInSdkRepo\Microsoft.NET.CrossGen.props" TargetPath="tools\net" />
   </ItemGroup>
 
   <Target Name="_PrepareForPack" BeforeTargets="GetPackageFiles">
+    <MSBuild Projects="$(RepoTasksDir)Crossgen2Tasks\Crossgen2Tasks.csproj"
+             Targets="Build"
+             Properties="Configuration=$(TasksConfiguration)"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers" />
     <ItemGroup>
+      <PackageFile Include="$(ArtifactsBinDir)Crossgen2Tasks\$(TasksConfiguration)\RuntimeCrossgen2Tasks.dll" TargetPath="tools\net" />
       <PackageFile Include="$(SdkTargetsPath)" TargetPath="Sdk" />
 
       <_WasmAppHostFiles Include="$(WasmAppHostDir)\*" TargetPath="WasmAppHost" />

@@ -448,8 +448,8 @@ Copyright (c) .NET Foundation. All rights reserved.
                            Condition="'%(RuntimePackAsset.AssetType)' == 'pgodata' and '%(RuntimePackAsset.Extension)' == '.mibc' and '$(PublishReadyToRunUseRuntimePackOptimizationData)' == 'true'" />
     </ItemGroup>
 
-    <NETSdkWarning Condition="'$(_PublishReadyToRunAuxiliaryModules)' == 'true' and '$(PublishReadyToRunComposite)' != 'true'"
-                   ResourceName="ReadyToRunAuxiliaryModulesRequireComposite" />
+    <Error Condition="'$(_PublishReadyToRunAuxiliaryModules)' == 'true' and '$(PublishReadyToRunComposite)' != 'true'"
+           Text="Auxiliary ReadyToRun modules require composite compilation." />
 
     <PrepareForReadyToRunCompilation CrossgenTool="@(CrossgenTool)"
                                      Crossgen2Tool="@(Crossgen2Tool)"

@@ -16,6 +16,10 @@ Copyright (c) .NET Foundation. All rights reserved.
 ***********************************************************************************************
 -->
 <Project>
+  <PropertyGroup Condition="'$(Crossgen2InBuildDir)' != ''">
+    <Crossgen2SdkOverridePropsPath Condition="'$(Crossgen2SdkOverridePropsPath)' == ''">$(MSBuildThisFileDirectory)..\tools\net\Microsoft.NET.CrossGen.props</Crossgen2SdkOverridePropsPath>
+    <Crossgen2SdkOverrideTargetsPath Condition="'$(Crossgen2SdkOverrideTargetsPath)' == ''">$(MSBuildThisFileDirectory)..\tools\net\Microsoft.NET.CrossGen.targets</Crossgen2SdkOverrideTargetsPath>
+  </PropertyGroup>
   <Import Project="$(Crossgen2SdkOverridePropsPath)"
           Condition="'$(Crossgen2SdkOverridePropsPath)' != '' and Exists('$(Crossgen2SdkOverridePropsPath)')" />
 

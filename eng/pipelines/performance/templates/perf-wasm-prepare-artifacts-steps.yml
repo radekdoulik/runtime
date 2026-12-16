@@ -62,7 +62,7 @@ steps:
 
         src_dir="$(Build.SourcesDirectory)/artifacts/bin/Crossgen2Tasks/${{ parameters.configForBuild }}"
         dst_dir="$(Build.SourcesDirectory)/artifacts/staging/Crossgen2Tasks"
-        for f in Crossgen2Tasks.dll Microsoft.NET.CrossGen.props Microsoft.NET.CrossGen.targets; do
+        for f in RuntimeCrossgen2Tasks.dll Microsoft.NET.CrossGen.props Microsoft.NET.CrossGen.targets; do
           [ -f "$src_dir/$f" ] || { echo "Missing $src_dir/$f" >&2; exit 1; }
         done
         mkdir -p "$dst_dir"
