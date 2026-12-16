@@ -509,9 +509,10 @@ namespace Wasm.Build.Tests
             BlazorPublish(info, config, new PublishOptions(UseCache: false, ExtraMSBuildArgs: extraArgs),
                 isNativeBuild: nativeRelink ? true : (bool?)null);
 
-            string crossgen2Args = GetCrossgen2ExtraCommandLineArgs(Path.Combine(_logPath, $"{info.ProjectName}-publish.binlog"));
-            Assert.Contains("--auxiliary-modules", crossgen2Args);
-            Assert.DoesNotContain("--partial", crossgen2Args);
+            string crossgen2Command = GetCrossgen2CommandLine(Path.Combine(_logPath, $"{info.ProjectName}-publish.binlog"));
+            Assert.Contains("--auxiliary-modules", crossgen2Command);
+            Assert.Contains("-m:", crossgen2Command);
+            Assert.DoesNotContain("--partial", crossgen2Command);
 
             string frameworkDir = GetBlazorBinFrameworkDir(config, forPublish: true);
             AssetsData assets = (AssetsData)_provider.GetBootJson(_provider.GetBootConfigPath(frameworkDir)).resources;
@@ -843,6 +844,19 @@ namespace Wasm.Build.Tests
 
             Assert.NotEmpty(extraArgs);
             return string.Join(" ", extraArgs);
+        }
+
+        private static string GetCrossgen2CommandLine(string binlogPath)
+        {
+            SL.Build build = SL.BinaryLog.ReadBuild(binlogPath);
+            List<string> commands = [];
+            build.VisitAllChildren<SL.Task>(task =>
+            {
+                if (task.Name == "RunReadyToRunCompiler" && !string.IsNullOrEmpty(task.CommandLineArguments))
+                    commands.Add(task.CommandLineArguments);
+            });
+
+            return Assert.Single(commands);
         }
 
         // Total table bytes across the canonical per-app R2R outputs. The base SDK names them .dll while the
