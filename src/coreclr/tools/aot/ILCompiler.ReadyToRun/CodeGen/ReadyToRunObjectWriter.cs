@@ -180,12 +180,28 @@ namespace ILCompiler.DependencyAnalysis
             string wasmSymbolMapPath = format == ReadyToRunContainerFormat.Wasm
                 ? Path.ChangeExtension(_objectFilePath, ".symbols")
                 : null;
+            bool usesAuxiliaryModules = format == ReadyToRunContainerFormat.Wasm && _nodeFactory.UsesAuxiliaryModules;
+            string auxiliaryModulePath = usesAuxiliaryModules && _componentModule is null
+                ? WebCilObjectWriter.GetAuxiliaryModulePath(_objectFilePath)
+                : null;
+            string auxiliarySymbolMapPath = usesAuxiliaryModules
+                ? WebCilObjectWriter.GetAuxiliarySymbolMapPath(_objectFilePath)
+                : null;
+            string auxiliaryPerfMapPath = null;
 
             try
             {
+                if (auxiliaryModulePath is not null)
+                {
+                    File.Delete(auxiliaryModulePath);
+                }
                 if (wasmSymbolMapPath is not null && File.Exists(wasmSymbolMapPath))
                 {
                     File.Delete(wasmSymbolMapPath);
+                }
+                if (auxiliarySymbolMapPath is not null && File.Exists(auxiliarySymbolMapPath))
+                {
+                    File.Delete(auxiliarySymbolMapPath);
                 }
 
                 var stopwatch = Stopwatch.StartNew();
@@ -211,7 +227,7 @@ namespace ILCompiler.DependencyAnalysis
                 if (objectWriter is WebCilObjectWriter webCilObjectWriter &&
                     (_wasmDebugInfo & WasmDebugInfo.SymbolMap) != 0)
                 {
-                    webCilObjectWriter.EmitSymbolMap(wasmSymbolMapPath);
+                    webCilObjectWriter.EmitSymbolMap(_objectFilePath);
                 }
 
                 if (_outputInfoBuilder is not null)
@@ -263,7 +279,19 @@ namespace ILCompiler.DependencyAnalysis
                     {
                         path = Path.GetDirectoryName(_objectFilePath);
                     }
-                    _symbolFileBuilder.SavePerfMap(path, _perfMapFormatVersion, _objectFilePath);
+                    string primaryPerfMapPath = _symbolFileBuilder.GetPerfMapFilePath(path, _perfMapFormatVersion, _objectFilePath);
+                    if (auxiliaryModulePath is not null)
+                    {
+                        auxiliaryPerfMapPath = _symbolFileBuilder.GetPerfMapFilePath(path, _perfMapFormatVersion, auxiliaryModulePath);
+                        File.Delete(auxiliaryPerfMapPath);
+                    }
+
+                    _symbolFileBuilder.SavePerfMap(primaryPerfMapPath, _perfMapFormatVersion);
+                    if (_outputInfoBuilder.HasAuxiliaryCode)
+                    {
+                        Debug.Assert(auxiliaryPerfMapPath is not null);
+                        _symbolFileBuilder.SavePerfMap(auxiliaryPerfMapPath, _perfMapFormatVersion, auxiliary: true);
+                    }
                 }
 
                 if (_profileFileBuilder != null)
@@ -291,11 +319,14 @@ namespace ILCompiler.DependencyAnalysis
                     {
                     }
 
-                    if (wasmSymbolMapPath is not null)
+                    foreach (string outputPath in new[] { auxiliaryModulePath, wasmSymbolMapPath, auxiliarySymbolMapPath, auxiliaryPerfMapPath })
                     {
+                        if (outputPath is null)
+                            continue;
+
                         try
                         {
-                            File.Delete(wasmSymbolMapPath);
+                            File.Delete(outputPath);
                         }
                         catch
                         {
