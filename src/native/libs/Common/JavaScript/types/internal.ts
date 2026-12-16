@@ -65,6 +65,7 @@ export interface AssetEntryInternal extends AssetEntry {
     payloadSize?: number
     isCompositeImage?: boolean
     isBundle?: boolean
+    cacheOnly?: boolean
 }
 
 export type LoaderConfigInternal = LoaderConfig & {

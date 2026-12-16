@@ -820,7 +820,7 @@ Copyright (c) .NET Foundation. All rights reserved.
     </PropertyGroup>
     <WriteLinesToFile
       File="$(IntermediateOutputPath)wasm-bootjson-build.stamp"
-      Lines="$(_WasmBootJsonBuildStampContent)|$(_WasmFilesystemUsageDetected)|$(WasmEnableIntegrityCheck)"
+      Lines="$(_WasmBootJsonBuildStampContent)|$(_WasmFilesystemUsageDetected)|$(WasmEnableIntegrityCheck)|$(WasmEnableAuxiliaryR2RModules)"
       Overwrite="true"
       WriteOnlyWhenDifferent="true" />
     <ItemGroup>
@@ -1178,12 +1178,21 @@ Copyright (c) .NET Foundation. All rights reserved.
       <_WasmCompositeCompilation Include="@(_ReadyToRunCompileList->WithMetadataValue('CreateCompositeImage', 'true'))" />
       <_WasmCompositePublishCandidate Include="@(_WasmCompositeCompilation->'%(OutputR2RImage)')" KeepMetadata="OutputR2RImage"
                                       AssetTraitName="WasmResource" AssetTraitValue="readyToRunComposite" />
-      <_WasmCompositePublishCandidate Include="@(_WasmCompositeCompilation->'%(OutputAuxiliaryR2RImage)')" KeepMetadata="OutputAuxiliaryR2RImage"
-                                      AssetTraitName="WasmResource" AssetTraitValue="readyToRunAuxiliary" />
       <_WasmCompositePublishCandidate Update="@(_WasmCompositePublishCandidate)"
                                       ContentRoot="%(RootDir)%(Directory)"
                                       RelativePath="_framework/%(FileName)%(Extension)" />
     </ItemGroup>
+    <ItemGroup Condition="'$(UseMonoRuntime)' == 'false' and '$(PublishReadyToRun)' == 'true' and '$(PublishReadyToRunComposite)' == 'true' and '$(WasmEnableAuxiliaryR2RModules)' == 'true'">
+      <_WasmCompositeAuxiliaryPublishCandidate Include="@(_WasmCompositeCompilation->'%(OutputAuxiliaryR2RImage)')" />
+      <_WasmCompositeAuxiliaryPublishCandidate Update="@(_WasmCompositeAuxiliaryPublishCandidate)"
+                                               ContentRoot="%(RootDir)%(Directory)"
+                                               RelativePath="_framework/%(FileName)%(Extension)" />
+      <_WasmMissingCompositeAuxiliaryModule Include="@(_WasmCompositeAuxiliaryPublishCandidate)" Condition="!Exists('%(FullPath)')" />
+      <_WasmCompositeAuxiliaryPublishCandidate Remove="@(_WasmMissingCompositeAuxiliaryModule)" />
+    </ItemGroup>
+    <!-- Crossgen2 omits the auxiliary module when every method stays in the primary module (e.g. no profile). -->
+    <Message Importance="normal" Condition="'@(_WasmMissingCompositeAuxiliaryModule)' != ''"
+             Text="Composite ReadyToRun compilation produced no auxiliary module; all methods are in the primary module." />
     <Error Condition="'$(UseMonoRuntime)' == 'false' and '$(PublishReadyToRun)' == 'true' and '$(PublishReadyToRunComposite)' == 'true' and '@(_WasmCompositePublishCandidate)' == ''"
            Text="Composite ReadyToRun compilation did not produce a composite WebAssembly image." />
     <!-- The composite owner and auxiliary modules bypass ComputeWasmPublishAssets/ConvertDllsToWebcil.
@@ -1221,6 +1230,24 @@ Copyright (c) .NET Foundation. All rights reserved.
       AssetRole="Primary"
       AssetTraitName="WasmResource"
       AssetTraitValue="webcilBundle"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      FingerprintCandidates="$(_WasmFingerprintAssets)"
+      FingerprintPatterns="@(FingerprintPatterns);@(_WasmFingerprintPatterns)">
+      <Output TaskParameter="Assets" ItemName="_WasmCompositePublishStaticWebAsset" />
+    </DefineStaticWebAssets>
+    <!-- The auxiliary module holds profile-cold method bodies of the composite image. The readyToRunAuxiliary
+         trait routes it to the deferred r2rAuxiliary boot resources. -->
+    <DefineStaticWebAssets Condition="'@(_WasmCompositeAuxiliaryPublishCandidate)' != ''"
+      CandidateAssets="@(_WasmCompositeAuxiliaryPublishCandidate)"
+      SourceId="$(PackageId)"
+      SourceType="Computed"
+      BasePath="$(StaticWebAssetBasePath)"
+      AssetKind="Publish"
+      AssetMode="All"
+      AssetRole="Primary"
+      AssetTraitName="WasmResource"
+      AssetTraitValue="readyToRunAuxiliary"
       CopyToOutputDirectory="Never"
       CopyToPublishDirectory="PreserveNewest"
       FingerprintCandidates="$(_WasmFingerprintAssets)"
@@ -1468,7 +1495,7 @@ Copyright (c) .NET Foundation. All rights reserved.
     </PropertyGroup>
     <WriteLinesToFile
       File="$(IntermediateOutputPath)wasm-bootjson-publish.stamp"
-      Lines="$(_WasmBootJsonPublishStampContent)|$(_WasmFilesystemUsageDetected)|$(WasmEnableIntegrityCheck);@(RuntimeHostConfigurationOption->'%(Identity)=%(Value)')"
+      Lines="$(_WasmBootJsonPublishStampContent)|$(_WasmFilesystemUsageDetected)|$(WasmEnableIntegrityCheck)|$(WasmEnableAuxiliaryR2RModules);@(RuntimeHostConfigurationOption->'%(Identity)=%(Value)')"
       Overwrite="true"
       WriteOnlyWhenDifferent="true" />
     <ItemGroup>

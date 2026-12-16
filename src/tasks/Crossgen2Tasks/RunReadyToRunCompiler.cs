@@ -359,7 +359,10 @@ namespace Microsoft.NET.Build.Tasks
             {
                 foreach (string extraArg in Crossgen2ExtraCommandLineArgs.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    result.AppendLine(extraArg);
+                    if (!_auxiliaryModulesEnabled || extraArg.Trim() != "--auxiliary-modules")
+                    {
+                        result.AppendLine(extraArg);
+                    }
                 }
             }
 

@@ -32,6 +32,7 @@ set(ROLLUP_TS_SOURCES
     "${CLR_SRC_NATIVE_DIR}/libs/Common/JavaScript/host/per-module.ts"
     "${CLR_SRC_NATIVE_DIR}/libs/Common/JavaScript/host/types.ts"
     "${CLR_SRC_NATIVE_DIR}/libs/Common/JavaScript/loader/assets.ts"
+    "${CLR_SRC_NATIVE_DIR}/libs/Common/JavaScript/loader/auxiliary-r2r.ts"
     "${CLR_SRC_NATIVE_DIR}/libs/Common/JavaScript/loader/bootstrap.ts"
     "${CLR_SRC_NATIVE_DIR}/libs/Common/JavaScript/loader/callbacks.ts"
     "${CLR_SRC_NATIVE_DIR}/libs/Common/JavaScript/loader/config.ts"

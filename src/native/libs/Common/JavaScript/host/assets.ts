@@ -8,6 +8,8 @@ import { browserVirtualAppBase, sizeOfPtr } from "../per-module";
 
 const loadedAssemblies: Map<string, { ptr: number, length: number }> = new Map();
 const bundledAssemblyPaths: string[] = [];
+// The webcil imports of each instantiated ReadyToRun image; its auxiliary modules share them.
+const r2rImageImports: Map<string, WebAssembly.Imports> = new Map();
 // Self-installing wrapper version; keep in sync with WebcilConstants.WASM_WRAPPER_VERSION_SELF_INSTALLING.
 const webcilWrapperVersion = 2;
 
@@ -66,6 +68,9 @@ export async function instantiateWebcilModule(module: WebAssembly.Module, memory
         const imports: WebAssembly.Imports = { webcil: buildWebcilImports(memory, payloadPtr, tableEntries) };
         const instance = await WebAssembly.instantiate(module, imports);
         finishWebcilInstance(instance, payloadPtr, payloadSize, tableEntries, virtualPath, isBundle);
+        if (tableEntries > 0) {
+            r2rImageImports.set(virtualPath, imports);
+        }
     } catch (err) {
         // Instantiation failed after the payload buffer was allocated; free it to avoid leaking
         // unmanaged memory. (A grown R2R table cannot be shrunk back, but a failed R2R instantiate is fatal.)
@@ -74,6 +79,44 @@ export async function instantiateWebcilModule(module: WebAssembly.Module, memory
         }
         throw err;
     }
+}
+
+async function checkWebcilResponse(webcilPromise: Promise<Response>, virtualPath: string): Promise<Response> {
+    const res = await webcilPromise;
+    if (!res || res.ok === false) {
+        throw new Error(`Failed to load Webcil module '${virtualPath}'. HTTP status: ${(res as Response)?.status} ${(res as Response)?.statusText}`);
+    }
+    return res;
+}
+
+// Instantiates an auxiliary ReadyToRun module of an already instantiated primary image and activates it.
+// The auxiliary module has the primary's imports (memory, __memory_base, __table_base, table, ...); its
+// ActivateModule export copies its functions into the table slots the primary image reserved for them and
+// sets the module's ActivationStatus in the primary image. The runtime then publishes the precompiled
+// code on next use, so no VM call is needed.
+export async function instantiateAuxiliaryWebcilModule(input: Response | WebAssembly.Module, primaryVirtualPath: string, virtualPath: string): Promise<void> {
+    const imports = r2rImageImports.get(primaryVirtualPath);
+    if (!imports) {
+        throw new Error(`Auxiliary ReadyToRun module '${virtualPath}' requires its primary image '${primaryVirtualPath}' to be instantiated first.`);
+    }
+    let instance: WebAssembly.Instance;
+    if (input instanceof WebAssembly.Module) {
+        instance = await WebAssembly.instantiate(input, imports);
+    } else {
+        const res = await checkWebcilResponse(Promise.resolve(input), virtualPath);
+        const contentType = res.headers && res.headers.get ? res.headers.get("Content-Type") : undefined;
+        if (typeof WebAssembly.instantiateStreaming === "function" && typeof globalThis.Response === "function" && res instanceof globalThis.Response && contentType === "application/wasm") {
+            instance = (await WebAssembly.instantiateStreaming(res, imports)).instance;
+        } else {
+            instance = (await WebAssembly.instantiate(await res.arrayBuffer(), imports)).instance;
+        }
+    }
+    const activateModule = instance.exports.ActivateModule as (() => void) | undefined;
+    if (typeof activateModule !== "function") {
+        throw new Error(`Auxiliary ReadyToRun module '${virtualPath}' does not export ActivateModule.`);
+    }
+    activateModule();
+    _ems_.dotnetLogger.debug(`Activated auxiliary ReadyToRun module '${virtualPath}' of '${primaryVirtualPath}'`);
 }
 
 // Allocates a 128-byte-aligned buffer for grouped R2R runtime functions. The pointer is heap memory that

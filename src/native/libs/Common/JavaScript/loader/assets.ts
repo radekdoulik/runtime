@@ -63,6 +63,9 @@ export function resolveAllDownloadsQueued(): void {
 export function setLoadBootResourceCallback(callback: LoadBootResourceCallback | undefined): void {
     loadBootResourceCallback = callback;
 }
+// Resolves with the virtual path of the composite ReadyToRun owner image once it is instantiated.
+export const compositeImageInstantiatedController = createPromiseCompletionSource<string>();
+export let nativeWasmReadyTime = 0;
 export const nativeModulePromiseController = createPromiseCompletionSource<EmscriptenModuleInternal>(() => {
     dotnetUpdateInternals(dotnetInternals);
 });
@@ -177,6 +180,7 @@ export async function instantiateMainWasm(imports: WebAssembly.Imports, successC
         throw err;
     }
     successCallback(instance, module);
+    nativeWasmReadyTime = performance.now();
 }
 
 async function compileWasmResponse(response: Response): Promise<WebAssembly.Module> {
@@ -241,6 +245,9 @@ async function fetchWebcil(assetInternal: AssetEntryInternal, trackForStartup: b
         await nativeModulePromiseController.promise;
         const memory = dotnetNativeBrowserExports.getWasmMemory();
         await dotnetBrowserHostExports.instantiateWebcilModule(module, memory, assetInternal.virtualPath!, assetInternal.tableSize, assetInternal.payloadSize, assetInternal.isBundle);
+        if (assetInternal.isCompositeImage) {
+            compositeImageInstantiatedController.resolve(assetInternal.virtualPath!);
+        }
     } finally {
         onDownloadedAsset(assetInternal);
     }
@@ -659,6 +666,12 @@ async function loadResourceFetch(asset: AssetEntryInternal): Promise<Response> {
     }
 
     dotnetLogger.debug(`Attempting to download '${sanitizeUrl(asset.resolvedUrl!)}'`);
+    if (asset.cacheOnly) {
+        // Probe the HTTP cache without going to the network; only valid for same-origin requests.
+        fetchOptions.cache = "only-if-cached";
+        fetchOptions.mode = "same-origin";
+        return globalThis.fetch(asset.resolvedUrl!, fetchOptions);
+    }
     return fetchLike(asset.resolvedUrl!, fetchOptions, expectedContentType);
 }
 
@@ -668,13 +681,39 @@ function releaseDownloadSlot(asset: AssetEntryInternal): void {
     }
 }
 
-function onDownloadedAsset(asset: AssetEntryInternal): void {
+function onDownloadedAsset(asset: AssetEntryInternal, reportProgress = true): void {
     releaseDownloadSlot(asset);
-    ++downloadedAssetsCount;
-    loaderCallbacks.downloadResourceProgress?.(downloadedAssetsCount, totalAssetsToDownload);
+    if (reportProgress) {
+        ++downloadedAssetsCount;
+        loaderCallbacks.downloadResourceProgress?.(downloadedAssetsCount, totalAssetsToDownload);
+    }
     // release memory
     asset.buffer = null!;
     asset.pendingDownload = undefined;
+}
+
+// Prepares a background asset that is not part of the startup download progress.
+export function prepareBackgroundWebcilAsset(asset: AssemblyAsset): AssetEntryInternal {
+    const assetInternal = asset as AssetEntryInternal;
+    if (assetInternal.name && !asset.resolvedUrl) {
+        asset.resolvedUrl = locateFile(assetInternal.name);
+    }
+    assetInternal.behavior = "webcil";
+    return assetInternal;
+}
+
+export function loadBackgroundResource(asset: AssetEntryInternal, cacheOnly: boolean): Promise<Response> {
+    if (!cacheOnly) {
+        return loadResource(asset);
+    }
+    asset.cacheOnly = true;
+    return loadResourceThrottle(asset).finally(() => {
+        asset.cacheOnly = false;
+    });
+}
+
+export function releaseBackgroundResource(asset: AssetEntryInternal): void {
+    onDownloadedAsset(asset, false);
 }
 
 export function verifyAllAssetsDownloaded(): void {
@@ -772,6 +811,7 @@ export async function prefetchAllResources(appsettings?: AppSettings[]): Promise
     if (resources.corePdb) resources.corePdb.forEach(a => enqueueAsset(a, "pdb"));
     if (resources.pdb) resources.pdb.forEach(a => enqueueAsset(a, "pdb"));
     if (resources.wasmSymbols) resources.wasmSymbols.forEach(a => enqueueAsset(a, "symbols"));
+    if (resources.r2rAuxiliary) resources.r2rAuxiliary.forEach(a => enqueueAsset(a, "webcil"));
     // Satellite resources
     if (loaderConfig.loadAllSatelliteResources && resources.satelliteResources) {
         for (const culture of Object.keys(resources.satelliteResources)) {
