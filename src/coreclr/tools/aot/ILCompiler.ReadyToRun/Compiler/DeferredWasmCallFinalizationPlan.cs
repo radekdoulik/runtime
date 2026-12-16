@@ -100,7 +100,7 @@ namespace ILCompiler
                         MethodWithGCInfo direct => direct,
                         _ => null,
                     };
-                    if (target is not null && methodIndices.TryGetValue(target.Method, out int callee) &&
+                    if (target is not null && !target.IsAuxiliary && methodIndices.TryGetValue(target.Method, out int callee) &&
                         (relocation.Target is not DeferredWasmCallNode deferredCall || _includeEagerCall is null ||
                             _includeEagerCall(_methodNodes[method], deferredCall)))
                     {
