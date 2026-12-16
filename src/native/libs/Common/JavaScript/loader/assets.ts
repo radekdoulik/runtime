@@ -183,7 +183,7 @@ export async function instantiateMainWasm(imports: WebAssembly.Imports, successC
     nativeWasmReadyTime = performance.now();
 }
 
-async function compileWasmResponse(response: Response): Promise<WebAssembly.Module> {
+export async function compileWasmResponse(response: Response): Promise<WebAssembly.Module> {
     if (typeof WebAssembly.compileStreaming === "function" &&
         typeof globalThis.Response === "function" && response instanceof globalThis.Response &&
         response.headers?.get?.("Content-Type") === "application/wasm") {
@@ -675,7 +675,7 @@ async function loadResourceFetch(asset: AssetEntryInternal): Promise<Response> {
     return fetchLike(asset.resolvedUrl!, fetchOptions, expectedContentType);
 }
 
-function releaseDownloadSlot(asset: AssetEntryInternal): void {
+export function releaseDownloadSlot(asset: AssetEntryInternal): void {
     if (asset.inprogress) {
         finishThrottling(asset);
     }
